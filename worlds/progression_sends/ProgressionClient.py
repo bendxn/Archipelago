@@ -3,6 +3,7 @@ import copy
 import logging
 import sys
 import typing
+import re
 
 from CommonClient import CommonContext, server_loop, gui_enabled, \
     get_base_parser, handle_url_arg
@@ -17,10 +18,12 @@ class ProgressionContext(CommonContext):
         from kvui import GameManager, UILog
 
         class ProgressionManager(GameManager):
-            base_title = "Archipelago Progression Client"
+            base_title = "Archipelago Too Many Tabs Client"
 
             def build(self):
                 result = super().build()
+                chat_log = self.add_client_tab("Chat", UILog())
+                self.log_panels["Chat"] = chat_log.content
                 progression_log = self.add_client_tab("Progression", UILog())
                 self.log_panels["Progression"] = progression_log.content
                 progression_sends_log = self.add_client_tab("Prog. Sends", UILog())
@@ -30,6 +33,20 @@ class ProgressionContext(CommonContext):
             def print_json(self, data: typing.List[JSONMessagePart]):
                 data_copy = copy.deepcopy(data)
                 super().print_json(data)
+
+                def is_chat_message(s, d: typing.List[JSONMessagePart]):
+                    if len(d) != 1:
+                        return False
+                    node = d[0]
+                    node_keys = list(node.keys())
+                    if len(node_keys) != 1 or node_keys[0] != "text":
+                        return False
+                    node_text = node.get("text", "")
+                    # TODO: see if list of server commands can be programmatically retrieved instead of this hardcoded list
+                    regex = re.compile(r"^[^:]{1,16}(?:\([^:]{1,16}\))?: (?!!help\b)(?!!license\b)(?!!options\b)(?!!admin\b)(?!!players\b)(?!!status\b)(?!!release\b)(?!!collect\b)(?!!countdown\b)(?!!remaining\b)(?!!missing\b)(?!!checked\b)(?!!alias\b)(?!!getitem\b)(?!!hint\b)(?!!hint_location\b).*$", re.IGNORECASE & re.MULTILINE & re.UNICODE)
+                    match = regex.search(node_text)
+                    return match is not None
+
 
                 def is_progression(s, d: typing.List[JSONMessagePart]):
                     hint_status_nodes = [node for node in d if node.get("type", None) == JSONTypes.hint_status]
@@ -52,6 +69,11 @@ class ProgressionContext(CommonContext):
                             if s.ctx.slot_concerns_self(player):
                                 return True
                     return False
+
+                is_chat = is_chat_message(self, copy.deepcopy(data_copy))
+                if is_chat:
+                    log_text = self.json_to_kivy_parser(copy.deepcopy(data_copy))
+                    self.log_panels["Chat"].on_message_markup(log_text)
 
                 is_prog = is_progression(self, copy.deepcopy(data_copy))
                 if is_prog:
